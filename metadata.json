@@ -1,0 +1,6 @@
+{
+  "name": "BloxForge Studio",
+  "description": "Cinematic 3D Roblox story animation workbench, viral channel parameter vault, procedural PBR asset library, and multimodal AI production suite.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
