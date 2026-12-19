@@ -9,12 +9,18 @@ import { createGroundTextures, drawRobloxFaceCanvas } from './proceduralTextures
 export interface ArticulatedRobloxRig {
   root: THREE.Group;
   hips: THREE.Group;
+  waistPivot: THREE.Group;
   torsoGroup: THREE.Group;
+  neckPivot: THREE.Group;
   headGroup: THREE.Group;
-  leftArmPivot: THREE.Group;
-  rightArmPivot: THREE.Group;
-  leftLegPivot: THREE.Group;
-  rightLegPivot: THREE.Group;
+  leftUpperArmPivot: THREE.Group;
+  leftForearmPivot: THREE.Group;
+  rightUpperArmPivot: THREE.Group;
+  rightForearmPivot: THREE.Group;
+  leftThighPivot: THREE.Group;
+  leftShinPivot: THREE.Group;
+  rightThighPivot: THREE.Group;
+  rightShinPivot: THREE.Group;
   hairStrands: THREE.Mesh[];
   accessoryGroup: THREE.Group;
   faceCanvas: HTMLCanvasElement;
@@ -56,9 +62,9 @@ function createBeveledBlockGeometry(w: number, h: number, d: number, bevel = 0.0
 }
 
 /**
- * Assemble a composite 10+ part articulated procedural Roblox R15/R6 character rig
- * pivoted at bottom-center (y = 0) with varied PBR roughness/metalness, dynamic face texture,
- * secondary hair-flow strands, and hero accessory.
+ * Assemble a true R15 composite articulated procedural Roblox character rig
+ * pivoted at bottom-center (y = 0) with split elbows, knees, waist, and neck,
+ * varied PBR roughness/metalness, dynamic expressive face texture, and composite headgear.
  */
 export function buildRobloxCharacterRig(
   spec: RobloxCharacterAsset,
@@ -123,12 +129,45 @@ export function buildRobloxCharacterRig(
       metalness: 0.35,
     })
   );
+  const furMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#E5E7EB',
+      roughness: 0.94,
+      metalness: 0.02,
+    })
+  );
+  const steelMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#525E66',
+      roughness: 0.36,
+      metalness: 0.78,
+    })
+  );
+  const goldBraidMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#EAB308',
+      roughness: 0.26,
+      metalness: 0.88,
+    })
+  );
 
   // Dynamic Face CanvasTexture
   const faceCanvas = document.createElement('canvas');
   faceCanvas.width = 512;
   faceCanvas.height = 512;
-  drawRobloxFaceCanvas(faceCanvas, spec.skinHex, expression);
+  drawRobloxFaceCanvas(faceCanvas, {
+    expression,
+    skinHex: spec.skinHex,
+    irisColor: spec.irisHex ?? '#2563EB',
+    browColor: spec.browHex ?? '#1E1918',
+    blushIntensity: spec.blushIntensity ?? 0.42,
+    blinkAmount: 0,
+    lookX: 0,
+    lookY: 0,
+    mouthOpen: 0,
+    facialHair: spec.facialHair ?? 'none',
+    maskStyle: spec.maskStyle ?? 'none',
+  });
 
   const faceTexture = new THREE.CanvasTexture(faceCanvas);
   faceTexture.colorSpace = THREE.SRGBColorSpace;
@@ -157,7 +196,7 @@ export function buildRobloxCharacterRig(
     });
   };
 
-  // Hips / Waist Pivot (y = 1.15 sits legs cleanly on y = 0)
+  // Hips / Pelvis Root (y = 1.16 grounds boots cleanly on y = 0)
   const hips = new THREE.Group();
   hips.position.set(0, 1.16, 0);
   root.add(hips);
@@ -176,47 +215,61 @@ export function buildRobloxCharacterRig(
   buckleMesh.castShadow = true;
   hips.add(buckleMesh);
 
-  // Legs (left & right with separate boot cuffs)
-  const legGeo = trackGeo(createBeveledBlockGeometry(0.5, 1.06, 0.52, 0.04));
-  const bootGeo = trackGeo(createBeveledBlockGeometry(0.54, 0.3, 0.58, 0.035));
+  // True R15 Split Legs: Thigh -> Knee Cap -> Shin -> Boot
+  const thighGeo = trackGeo(createBeveledBlockGeometry(0.5, 0.56, 0.52, 0.04));
+  const kneeCapGeo = trackGeo(new THREE.SphereGeometry(0.245, 14, 12));
+  const shinGeo = trackGeo(createBeveledBlockGeometry(0.47, 0.54, 0.5, 0.038));
+  const bootGeo = trackGeo(createBeveledBlockGeometry(0.53, 0.28, 0.58, 0.035));
 
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.position.set(-0.29, -0.02, 0);
-  hips.add(leftLegPivot);
-  registerExplode(leftLegPivot, [-0.28, -0.35, 0]);
+  const buildLeg = (side: -1 | 1) => {
+    const thighPivot = new THREE.Group();
+    thighPivot.position.set(side * 0.29, -0.02, 0);
+    hips.add(thighPivot);
+    registerExplode(thighPivot, [side * 0.28, -0.32, 0]);
 
-  const leftLegMesh = new THREE.Mesh(legGeo, legsMat);
-  leftLegMesh.position.set(0, -0.55, 0);
-  leftLegMesh.castShadow = true;
-  leftLegMesh.receiveShadow = true;
-  leftLegPivot.add(leftLegMesh);
+    const thighMesh = new THREE.Mesh(thighGeo, legsMat);
+    thighMesh.position.set(0, -0.27, 0);
+    thighMesh.castShadow = true;
+    thighMesh.receiveShadow = true;
+    thighPivot.add(thighMesh);
 
-  const leftBoot = new THREE.Mesh(bootGeo, bootMat);
-  leftBoot.position.set(0, -0.99, 0.02);
-  leftBoot.castShadow = true;
-  leftLegPivot.add(leftBoot);
+    const kneeCap = new THREE.Mesh(kneeCapGeo, legsMat);
+    kneeCap.position.set(0, -0.54, 0);
+    kneeCap.scale.set(0.95, 0.78, 0.96);
+    kneeCap.castShadow = true;
+    thighPivot.add(kneeCap);
 
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.position.set(0.29, -0.02, 0);
-  hips.add(rightLegPivot);
-  registerExplode(rightLegPivot, [0.28, -0.35, 0]);
+    const shinPivot = new THREE.Group();
+    shinPivot.position.set(0, -0.54, 0);
+    thighPivot.add(shinPivot);
+    registerExplode(shinPivot, [side * 0.12, -0.26, 0]);
 
-  const rightLegMesh = new THREE.Mesh(legGeo, legsMat);
-  rightLegMesh.position.set(0, -0.55, 0);
-  rightLegMesh.castShadow = true;
-  rightLegMesh.receiveShadow = true;
-  rightLegPivot.add(rightLegMesh);
+    const shinMesh = new THREE.Mesh(shinGeo, legsMat);
+    shinMesh.position.set(0, -0.27, 0);
+    shinMesh.castShadow = true;
+    shinMesh.receiveShadow = true;
+    shinPivot.add(shinMesh);
 
-  const rightBoot = new THREE.Mesh(bootGeo, bootMat);
-  rightBoot.position.set(0, -0.99, 0.02);
-  rightBoot.castShadow = true;
-  rightLegPivot.add(rightBoot);
+    const bootMesh = new THREE.Mesh(bootGeo, bootMat);
+    bootMesh.position.set(0, -0.46, 0.025);
+    bootMesh.castShadow = true;
+    bootMesh.receiveShadow = true;
+    shinPivot.add(bootMesh);
 
-  // Torso Group (jacket + inner lapel + collar trim)
+    return { thighPivot, shinPivot };
+  };
+
+  const { thighPivot: leftThighPivot, shinPivot: leftShinPivot } = buildLeg(-1);
+  const { thighPivot: rightThighPivot, shinPivot: rightShinPivot } = buildLeg(1);
+
+  // Waist Pivot -> Torso Group (allows natural forward lean, crouch, recoil & twist)
+  const waistPivot = new THREE.Group();
+  waistPivot.position.set(0, 0.14, 0);
+  hips.add(waistPivot);
+
   const torsoGroup = new THREE.Group();
-  torsoGroup.position.set(0, 0.14, 0);
-  hips.add(torsoGroup);
-  registerExplode(torsoGroup, [0, 0.2, 0]);
+  waistPivot.add(torsoGroup);
+  registerExplode(torsoGroup, [0, 0.22, 0]);
 
   const torsoGeo = trackGeo(createBeveledBlockGeometry(1.16, 1.16, 0.6, 0.055));
   const torsoMesh = new THREE.Mesh(torsoGeo, torsoMat);
@@ -240,53 +293,69 @@ export function buildRobloxCharacterRig(
   collarMesh.castShadow = true;
   torsoGroup.add(collarMesh);
 
-  // Arms (left & right shoulder pivots + cuffs + hands)
-  const armGeo = trackGeo(createBeveledBlockGeometry(0.46, 0.94, 0.46, 0.04));
-  const cuffGeo = trackGeo(createBeveledBlockGeometry(0.49, 0.16, 0.49, 0.025));
-  const handGeo = trackGeo(createBeveledBlockGeometry(0.36, 0.24, 0.36, 0.04));
+  // True R15 Split Arms: UpperArm -> Elbow Joint -> Forearm -> Cuff -> Hand
+  const upperArmGeo = trackGeo(createBeveledBlockGeometry(0.46, 0.52, 0.46, 0.04));
+  const elbowCapGeo = trackGeo(new THREE.SphereGeometry(0.215, 14, 12));
+  const forearmGeo = trackGeo(createBeveledBlockGeometry(0.43, 0.46, 0.43, 0.036));
+  const cuffGeo = trackGeo(createBeveledBlockGeometry(0.47, 0.14, 0.47, 0.025));
+  const handGeo = trackGeo(createBeveledBlockGeometry(0.35, 0.24, 0.35, 0.04));
 
-  const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.84, 1.04, 0);
-  torsoGroup.add(leftArmPivot);
-  registerExplode(leftArmPivot, [-0.55, 0.18, 0]);
+  const buildArm = (side: -1 | 1) => {
+    const upperArmPivot = new THREE.Group();
+    upperArmPivot.position.set(side * 0.84, 1.04, 0);
+    torsoGroup.add(upperArmPivot);
+    registerExplode(upperArmPivot, [side * 0.52, 0.16, 0]);
 
-  const leftArmMesh = new THREE.Mesh(armGeo, torsoMat);
-  leftArmMesh.position.set(0, -0.42, 0);
-  leftArmMesh.castShadow = true;
-  leftArmPivot.add(leftArmMesh);
+    const upperArmMesh = new THREE.Mesh(upperArmGeo, torsoMat);
+    upperArmMesh.position.set(0, -0.22, 0);
+    upperArmMesh.castShadow = true;
+    upperArmMesh.receiveShadow = true;
+    upperArmPivot.add(upperArmMesh);
 
-  const leftCuff = new THREE.Mesh(cuffGeo, accentMat);
-  leftCuff.position.set(0, -0.84, 0);
-  leftArmPivot.add(leftCuff);
+    const elbowCap = new THREE.Mesh(elbowCapGeo, torsoMat);
+    elbowCap.position.set(0, -0.47, 0);
+    elbowCap.scale.set(0.95, 0.78, 0.95);
+    elbowCap.castShadow = true;
+    upperArmPivot.add(elbowCap);
 
-  const leftHand = new THREE.Mesh(handGeo, skinMat);
-  leftHand.position.set(0, -1.0, 0);
-  leftHand.castShadow = true;
-  leftArmPivot.add(leftHand);
+    const forearmPivot = new THREE.Group();
+    forearmPivot.position.set(0, -0.47, 0);
+    upperArmPivot.add(forearmPivot);
+    registerExplode(forearmPivot, [side * 0.22, -0.18, 0]);
 
-  const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.84, 1.04, 0);
-  torsoGroup.add(rightArmPivot);
-  registerExplode(rightArmPivot, [0.55, 0.18, 0]);
+    const forearmMesh = new THREE.Mesh(forearmGeo, torsoMat);
+    forearmMesh.position.set(0, -0.22, 0);
+    forearmMesh.castShadow = true;
+    forearmMesh.receiveShadow = true;
+    forearmPivot.add(forearmMesh);
 
-  const rightArmMesh = new THREE.Mesh(armGeo, torsoMat);
-  rightArmMesh.position.set(0, -0.42, 0);
-  rightArmMesh.castShadow = true;
-  rightArmPivot.add(rightArmMesh);
+    const cuffMesh = new THREE.Mesh(cuffGeo, accentMat);
+    cuffMesh.position.set(0, -0.4, 0);
+    forearmPivot.add(cuffMesh);
 
-  const rightCuff = new THREE.Mesh(cuffGeo, accentMat);
-  rightCuff.position.set(0, -0.84, 0);
-  rightArmPivot.add(rightCuff);
+    const handMesh = new THREE.Mesh(handGeo, skinMat);
+    handMesh.position.set(0, -0.55, 0);
+    handMesh.castShadow = true;
+    forearmPivot.add(handMesh);
 
-  const rightHand = new THREE.Mesh(handGeo, skinMat);
-  rightHand.position.set(0, -1.0, 0);
-  rightHand.castShadow = true;
-  rightArmPivot.add(rightHand);
+    return { upperArmPivot, forearmPivot };
+  };
 
-  // Head Group (rounded Roblox cylinder-bevel head + curved front face plate + articulated hair)
+  const { upperArmPivot: leftUpperArmPivot, forearmPivot: leftForearmPivot } = buildArm(-1);
+  const { upperArmPivot: rightUpperArmPivot, forearmPivot: rightForearmPivot } = buildArm(1);
+
+  // Neck Pivot -> Head Group (pitch/yaw/roll articulation)
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 1.24, 0);
+  torsoGroup.add(neckPivot);
+
+  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.21, 0.16, 14));
+  const neckMesh = new THREE.Mesh(neckGeo, skinMat);
+  neckMesh.position.set(0, 0.02, 0);
+  neckPivot.add(neckMesh);
+
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.24, 0);
-  torsoGroup.add(headGroup);
+  neckPivot.add(headGroup);
   registerExplode(headGroup, [0, 0.65, 0]);
 
   // LatheGeometry for iconic smooth beveled Roblox head silhouette
@@ -308,32 +377,326 @@ export function buildRobloxCharacterRig(
 
   // Curved transparent face decal sitting cleanly on front cylinder surface (zero seam / zero Z-fighting)
   const faceArcGeo = trackGeo(
-    new THREE.CylinderGeometry(0.415, 0.415, 0.48, 28, 1, true, -Math.PI * 0.32, Math.PI * 0.64)
+    new THREE.CylinderGeometry(0.416, 0.416, 0.56, 28, 1, true, -Math.PI * 0.37, Math.PI * 0.74)
   );
   const facePlate = new THREE.Mesh(faceArcGeo, faceMat);
-  facePlate.position.set(0, 0.39, 0);
+  facePlate.position.set(0, 0.385, 0);
   facePlate.renderOrder = 2;
   headGroup.add(facePlate);
 
-  // Hair System (elevated crown cap cleanly above brow line + flowing secondary-motion strands via TubeGeometry)
+  // Composite Headgear & Hair Silhouettes (all 9 styles cleanly seated above eyes)
   const hairStrands: THREE.Mesh[] = [];
-  const hairCrownGeo = trackGeo(new THREE.SphereGeometry(0.455, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.43));
-  const hairCrown = new THREE.Mesh(hairCrownGeo, hairMat);
-  hairCrown.scale.set(1.03, 0.84, 1.06);
-  hairCrown.position.set(0, 0.56, -0.045);
-  hairCrown.castShadow = true;
-  headGroup.add(hairCrown);
 
-  // Sculpted back hair shell covering rear cranium cleanly without touching face
-  const hairBackGeo = trackGeo(
-    new THREE.CylinderGeometry(0.455, 0.43, 0.36, 20, 1, false, Math.PI * 0.58, Math.PI * 0.84)
-  );
-  const hairBack = new THREE.Mesh(hairBackGeo, hairMat);
-  hairBack.position.set(0, 0.42, -0.02);
-  hairBack.castShadow = true;
-  headGroup.add(hairBack);
+  const addBaseHairCap = (includeBangs = true, isParted = false) => {
+    // Full snug scalp crown hugging top & upper sides of the beveled head (leaves brows 100% clear)
+    const hairCrownGeo = trackGeo(
+      new THREE.SphereGeometry(0.452, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.48)
+    );
+    const hairCrown = new THREE.Mesh(hairCrownGeo, hairMat);
+    hairCrown.scale.set(1.03, 0.85, 1.05);
+    hairCrown.position.set(0, 0.565, -0.028);
+    hairCrown.castShadow = true;
+    headGroup.add(hairCrown);
 
-  if (spec.hairStyle === 'cyber_visor') {
+    // Full back + temple coverage wrap
+    const hairBackGeo = trackGeo(
+      new THREE.CylinderGeometry(0.448, 0.432, 0.46, 22, 1, false, Math.PI * 0.46, Math.PI * 1.08)
+    );
+    const hairBack = new THREE.Mesh(hairBackGeo, hairMat);
+    hairBack.position.set(0, 0.41, -0.015);
+    hairBack.castShadow = true;
+    headGroup.add(hairBack);
+
+    // Rear hair flow locks tucked neatly behind the head (sway gently with hairWind)
+    const strandCount = spec.hairStyle === 'long_sweep' ? 7 : 5;
+    for (let i = 0; i < strandCount; i++) {
+      const t = (i / (strandCount - 1)) * 2 - 1;
+      const isLong = spec.hairStyle === 'long_sweep';
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(t * 0.28, 0.68, -0.26),
+        new THREE.Vector3(t * 0.31, isLong ? 0.34 : 0.47, isLong ? -0.46 : -0.42),
+        new THREE.Vector3(t * 0.27, isLong ? -0.08 : 0.24, isLong ? -0.54 : -0.45),
+      ]);
+      const strandGeo = trackGeo(new THREE.TubeGeometry(curve, 10, isLong ? 0.072 : 0.062, 8, false));
+      const strand = new THREE.Mesh(strandGeo, hairMat);
+      strand.castShadow = true;
+      strand.userData.baseIndex = i;
+      headGroup.add(strand);
+      hairStrands.push(strand);
+    }
+
+    if (includeBangs) {
+      if (isParted) {
+        // Sculpted modern viral-Roblox side-parted hair: voluminous left-to-right swoosh + snug sideburns
+        const mainWave = new THREE.Mesh(
+          trackGeo(createBeveledBlockGeometry(0.62, 0.19, 0.56, 0.075)),
+          hairMat
+        );
+        mainWave.position.set(0.08, 0.81, 0.04);
+        mainWave.rotation.set(0.08, 0, -0.14);
+        mainWave.castShadow = true;
+        headGroup.add(mainWave);
+
+        const secondaryWave = new THREE.Mesh(
+          trackGeo(createBeveledBlockGeometry(0.35, 0.16, 0.50, 0.065)),
+          hairMat
+        );
+        secondaryWave.position.set(-0.24, 0.78, 0.02);
+        secondaryWave.rotation.set(0.06, 0, 0.22);
+        secondaryWave.castShadow = true;
+        headGroup.add(secondaryWave);
+
+        // Soft front curtain bangs curving cleanly along the upper forehead above the brows
+        const sweepRight = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.12, 0.83, 0.22),
+          new THREE.Vector3(0.12, 0.78, 0.41),
+          new THREE.Vector3(0.36, 0.65, 0.33),
+        ]);
+        const sweepRightMesh = new THREE.Mesh(
+          trackGeo(new THREE.TubeGeometry(sweepRight, 10, 0.074, 8, false)),
+          hairMat
+        );
+        sweepRightMesh.castShadow = true;
+        headGroup.add(sweepRightMesh);
+        hairStrands.push(sweepRightMesh);
+
+        const sweepLeft = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.18, 0.82, 0.21),
+          new THREE.Vector3(-0.34, 0.73, 0.34),
+          new THREE.Vector3(-0.42, 0.55, 0.22),
+        ]);
+        const sweepLeftMesh = new THREE.Mesh(
+          trackGeo(new THREE.TubeGeometry(sweepLeft, 10, 0.065, 8, false)),
+          hairMat
+        );
+        sweepLeftMesh.castShadow = true;
+        headGroup.add(sweepLeftMesh);
+        hairStrands.push(sweepLeftMesh);
+
+        // Snug side locks framing both temples cleanly
+        for (const sx of [-1, 1]) {
+          const templeLock = new THREE.Mesh(
+            trackGeo(createBeveledBlockGeometry(0.12, 0.34, 0.24, 0.04)),
+            hairMat
+          );
+          templeLock.position.set(sx * 0.41, 0.48, 0.06);
+          templeLock.rotation.z = sx * -0.06;
+          templeLock.castShadow = true;
+          headGroup.add(templeLock);
+        }
+      } else {
+        for (let b = -1; b <= 1; b++) {
+          const bangCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(b * 0.16, 0.80, 0.18),
+            new THREE.Vector3(b * 0.2, 0.72, 0.41),
+            new THREE.Vector3(b * 0.24, 0.61, 0.44),
+          ]);
+          const bangGeo = trackGeo(new THREE.TubeGeometry(bangCurve, 8, 0.056, 7, false));
+          const bang = new THREE.Mesh(bangGeo, hairMat);
+          bang.castShadow = true;
+          headGroup.add(bang);
+          hairStrands.push(bang);
+        }
+      }
+    }
+  };
+
+  if (spec.hairStyle === 'snow_hood') {
+    // Insulated arctic parka hood shell + fluffy off-white fur trim + drawstrings
+    const hoodShellGeo = trackGeo(
+      new THREE.SphereGeometry(0.52, 24, 18, -Math.PI * 0.1, Math.PI * 2.2, 0, Math.PI * 0.74)
+    );
+    const hoodShell = new THREE.Mesh(hoodShellGeo, torsoMat);
+    hoodShell.position.set(0, 0.44, -0.06);
+    hoodShell.scale.set(1.04, 1.05, 1.12);
+    hoodShell.castShadow = true;
+    headGroup.add(hoodShell);
+
+    const furRimGeo = trackGeo(new THREE.TorusGeometry(0.45, 0.095, 12, 26));
+    const furRim = new THREE.Mesh(furRimGeo, furMat);
+    furRim.position.set(0, 0.43, 0.25);
+    furRim.scale.set(1.0, 1.08, 0.82);
+    furRim.castShadow = true;
+    headGroup.add(furRim);
+
+    // Subtle front hair peek under fur trim
+    const peekBang = new THREE.Mesh(
+      trackGeo(createBeveledBlockGeometry(0.44, 0.1, 0.14, 0.03)),
+      hairMat
+    );
+    peekBang.position.set(0, 0.72, 0.34);
+    headGroup.add(peekBang);
+
+    // Hanging hood drawstrings
+    for (const sx of [-0.22, 0.22]) {
+      const cord = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.28, 6)),
+        furMat
+      );
+      cord.position.set(sx, -0.02, 0.35);
+      headGroup.add(cord);
+    }
+  } else if (spec.hairStyle === 'ushanka') {
+    // Quilted winter ushanka crown + plush front fur flap + hinged fur earflaps + emblem
+    const crownGeo = trackGeo(new THREE.CylinderGeometry(0.44, 0.47, 0.36, 20));
+    const crown = new THREE.Mesh(crownGeo, torsoMat);
+    crown.position.set(0, 0.76, -0.02);
+    crown.castShadow = true;
+    headGroup.add(crown);
+
+    const topCap = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.44, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45)),
+      torsoMat
+    );
+    topCap.position.set(0, 0.86, -0.02);
+    topCap.scale.set(1, 0.42, 1);
+    headGroup.add(topCap);
+
+    const frontFlap = new THREE.Mesh(
+      trackGeo(createBeveledBlockGeometry(0.68, 0.29, 0.16, 0.04)),
+      furMat
+    );
+    frontFlap.position.set(0, 0.77, 0.41);
+    frontFlap.rotation.x = -0.1;
+    frontFlap.castShadow = true;
+    headGroup.add(frontFlap);
+
+    const emblem = new THREE.Mesh(
+      trackGeo(new THREE.OctahedronGeometry(0.068, 0)),
+      accentMat
+    );
+    emblem.position.set(0, 0.78, 0.5);
+    emblem.scale.set(1, 1, 0.45);
+    headGroup.add(emblem);
+
+    for (const sx of [-1, 1]) {
+      const earFlap = new THREE.Mesh(
+        trackGeo(createBeveledBlockGeometry(0.16, 0.56, 0.34, 0.045)),
+        furMat
+      );
+      earFlap.position.set(sx * 0.46, 0.48, -0.02);
+      earFlap.rotation.z = sx * -0.14;
+      earFlap.castShadow = true;
+      headGroup.add(earFlap);
+    }
+  } else if (spec.hairStyle === 'officer_cap') {
+    // Peaked military/cinema officer cap: flared crown + band + glossy brim + gold braid + badge
+    const capBand = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.435, 0.43, 0.17, 24)),
+      bootMat
+    );
+    capBand.position.set(0, 0.72, 0);
+    capBand.castShadow = true;
+    headGroup.add(capBand);
+
+    const capTop = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.54, 0.44, 0.2, 24)),
+      torsoMat
+    );
+    capTop.position.set(0, 0.87, -0.02);
+    capTop.rotation.x = -0.08;
+    capTop.castShadow = true;
+    headGroup.add(capTop);
+
+    // Glossy peaked visor brim
+    const brimMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#0B0D12', roughness: 0.12, metalness: 0.45 })
+    );
+    const brim = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.46, 0.49, 0.04, 20, 1, false, -Math.PI * 0.38, Math.PI * 0.76)),
+      brimMat
+    );
+    brim.position.set(0, 0.65, 0.22);
+    brim.rotation.x = 0.22;
+    brim.castShadow = true;
+    headGroup.add(brim);
+
+    // Gold braid cord & center insignia badge
+    const cord = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.445, 0.022, 8, 22, Math.PI * 0.82)),
+      goldBraidMat
+    );
+    cord.rotation.x = Math.PI / 2;
+    cord.rotation.z = Math.PI * 0.09;
+    cord.position.set(0, 0.69, 0.02);
+    headGroup.add(cord);
+
+    const badge = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.07, 0.055, 0.04, 6)),
+      goldBraidMat
+    );
+    badge.rotation.x = Math.PI / 2;
+    badge.position.set(0, 0.84, 0.46);
+    headGroup.add(badge);
+
+    // Short neatly cropped back hair under cap
+    const cropHair = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.43, 0.41, 0.34, 18, 1, false, Math.PI * 0.56, Math.PI * 0.88)),
+      hairMat
+    );
+    cropHair.position.set(0, 0.44, -0.02);
+    headGroup.add(cropHair);
+  } else if (spec.hairStyle === 'steel_helmet') {
+    // Brushed steel combat helmet: domed shell + flared rim + tactical band + chinstrap
+    const dome = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.49, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+      steelMat
+    );
+    dome.position.set(0, 0.55, -0.01);
+    dome.scale.set(1.03, 0.96, 1.07);
+    dome.castShadow = true;
+    headGroup.add(dome);
+
+    const rim = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.49, 0.045, 10, 26)),
+      steelMat
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, 0.57, -0.01);
+    rim.scale.set(1.03, 1.08, 0.72);
+    rim.castShadow = true;
+    headGroup.add(rim);
+
+    // Matte canvas helmet band
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.485, 0.495, 0.085, 24, 1, true)),
+      bootMat
+    );
+    band.position.set(0, 0.66, -0.01);
+    headGroup.add(band);
+
+    // Chinstrap curve under jaw
+    const strapCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.42, 0.54, 0.02),
+      new THREE.Vector3(-0.34, 0.14, 0.22),
+      new THREE.Vector3(0, 0.02, 0.34),
+      new THREE.Vector3(0.34, 0.14, 0.22),
+      new THREE.Vector3(0.42, 0.54, 0.02),
+    ]);
+    const strap = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(strapCurve, 16, 0.022, 6, false)),
+      bootMat
+    );
+    headGroup.add(strap);
+  } else if (spec.hairStyle === 'hood_cowl') {
+    const cowlShell = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.51, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.72)),
+      torsoMat
+    );
+    cowlShell.position.set(0, 0.45, -0.05);
+    cowlShell.scale.set(1.04, 1.06, 1.12);
+    cowlShell.castShadow = true;
+    headGroup.add(cowlShell);
+
+    const cowlRim = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.43, 0.065, 10, 24)),
+      accentMat
+    );
+    cowlRim.position.set(0, 0.44, 0.24);
+    cowlRim.scale.set(1, 1.06, 0.7);
+    headGroup.add(cowlRim);
+  } else if (spec.hairStyle === 'cyber_visor') {
+    addBaseHairCap(true, false);
     const visorGeo = trackGeo(
       new THREE.CylinderGeometry(0.455, 0.455, 0.16, 20, 1, true, -Math.PI * 0.42, Math.PI * 0.84)
     );
@@ -350,47 +713,21 @@ export function buildRobloxCharacterRig(
     const visor = new THREE.Mesh(visorGeo, visorMat);
     visor.position.set(0, 0.46, 0.01);
     headGroup.add(visor);
+  } else if (spec.hairStyle === 'parted_hair') {
+    addBaseHairCap(true, true);
+  } else {
+    // spiky_flow or long_sweep
+    addBaseHairCap(true, false);
   }
 
-  const strandCount = spec.hairStyle === 'long_sweep' ? 7 : 5;
-  for (let i = 0; i < strandCount; i++) {
-    const t = (i / (strandCount - 1)) * 2 - 1;
-    const isLong = spec.hairStyle === 'long_sweep';
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(t * 0.32, 0.74, -0.22),
-      new THREE.Vector3(t * 0.42, isLong ? 0.38 : 0.56, isLong ? -0.48 : -0.42),
-      new THREE.Vector3(t * 0.38, isLong ? -0.08 : 0.38, isLong ? -0.6 : -0.54),
-    ]);
-    const strandGeo = trackGeo(new THREE.TubeGeometry(curve, 10, isLong ? 0.075 : 0.065, 8, false));
-    const strand = new THREE.Mesh(strandGeo, hairMat);
-    strand.castShadow = true;
-    strand.userData.baseIndex = i;
-    headGroup.add(strand);
-    hairStrands.push(strand);
-  }
-
-  // Sculpted front bangs seated cleanly above brow line
-  for (let b = -1; b <= 1; b++) {
-    const bangCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(b * 0.17, 0.83, 0.14),
-      new THREE.Vector3(b * 0.21, 0.74, 0.41),
-      new THREE.Vector3(b * 0.25, 0.63, 0.46),
-    ]);
-    const bangGeo = trackGeo(new THREE.TubeGeometry(bangCurve, 8, 0.052, 7, false));
-    const bang = new THREE.Mesh(bangGeo, hairMat);
-    bang.castShadow = true;
-    headGroup.add(bang);
-    hairStrands.push(bang);
-  }
-
-  // Hero Accessories (multi-part composite)
+  // Hero Accessories (held items attached to rightForearmPivot so they track elbow bends!)
   const accessoryGroup = new THREE.Group();
   torsoGroup.add(accessoryGroup);
 
   if (spec.accessory === 'lantern') {
     const lanternHolder = new THREE.Group();
-    lanternHolder.position.set(0.02, -1.16, 0.32);
-    rightArmPivot.add(lanternHolder);
+    lanternHolder.position.set(0.02, -0.68, 0.26);
+    rightForearmPivot.add(lanternHolder);
 
     const frameMat = accentMat;
     const capGeo = trackGeo(new THREE.ConeGeometry(0.16, 0.12, 6));
@@ -417,9 +754,9 @@ export function buildRobloxCharacterRig(
     lanternHolder.add(core);
   } else if (spec.accessory === 'katana') {
     const swordGroup = new THREE.Group();
-    swordGroup.position.set(0, -1.02, 0.18);
+    swordGroup.position.set(0, -0.56, 0.18);
     swordGroup.rotation.x = Math.PI * 0.44;
-    rightArmPivot.add(swordGroup);
+    rightForearmPivot.add(swordGroup);
 
     const gripGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.045, 0.36, 8));
     const grip = new THREE.Mesh(gripGeo, bootMat);
@@ -448,13 +785,13 @@ export function buildRobloxCharacterRig(
     leftP.position.set(-0.08, 0.16, 0);
     leftP.rotation.z = 0.35;
     leftP.castShadow = true;
-    leftArmPivot.add(leftP);
+    leftUpperArmPivot.add(leftP);
 
     const rightP = new THREE.Mesh(pauldronGeo, accentMat);
     rightP.position.set(0.08, 0.16, 0);
     rightP.rotation.z = -0.35;
     rightP.castShadow = true;
-    rightArmPivot.add(rightP);
+    rightUpperArmPivot.add(rightP);
   } else if (spec.accessory === 'cloak_scarf') {
     const tailCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0.24, 1.1, -0.25),
@@ -484,12 +821,18 @@ export function buildRobloxCharacterRig(
   return {
     root,
     hips,
+    waistPivot,
     torsoGroup,
+    neckPivot,
     headGroup,
-    leftArmPivot,
-    rightArmPivot,
-    leftLegPivot,
-    rightLegPivot,
+    leftUpperArmPivot,
+    leftForearmPivot,
+    rightUpperArmPivot,
+    rightForearmPivot,
+    leftThighPivot,
+    leftShinPivot,
+    rightThighPivot,
+    rightShinPivot,
     hairStrands,
     accessoryGroup,
     faceCanvas,

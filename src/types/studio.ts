@@ -9,12 +9,31 @@ export type LightingPresetId =
   | 'daylight_comedy';
 
 export type ExpressionId =
+  | 'warm_smile'
   | 'neutral'
-  | 'shocked'
-  | 'furious'
-  | 'sad_crying'
+  | 'determined'
   | 'smirk'
-  | 'terrified';
+  | 'furious'
+  | 'shocked'
+  | 'terrified'
+  | 'sad_crying'
+  | 'deadpan'
+  | 'shiver_cold';
+
+export type FacialHairStyle = 'none' | 'mustache' | 'stubble';
+
+export type FaceMaskStyle = 'none' | 'snow_mask' | 'visor';
+
+export type HeadgearStyle =
+  | 'spiky_flow'
+  | 'long_sweep'
+  | 'hood_cowl'
+  | 'cyber_visor'
+  | 'snow_hood'
+  | 'ushanka'
+  | 'officer_cap'
+  | 'steel_helmet'
+  | 'parted_hair';
 
 export type PoseMotionId =
   | 'idle_breath'
@@ -128,7 +147,12 @@ export interface RobloxCharacterAsset {
   accentHex: string;
   legsHex: string;
   hairHex: string;
-  hairStyle: 'spiky_flow' | 'long_sweep' | 'hood_cowl' | 'cyber_visor';
+  irisHex?: string;
+  browHex?: string;
+  blushIntensity?: number;
+  facialHair?: FacialHairStyle;
+  maskStyle?: FaceMaskStyle;
+  hairStyle: HeadgearStyle;
   accessory: 'lantern' | 'katana' | 'cloak_scarf' | 'shoulder_pauldron' | 'backpack';
   roughnessTorso: number;
   metalnessAccent: number;
@@ -189,6 +213,100 @@ export interface ChannelFolderProfile {
   notes: string;
 }
 
+export type ModularPropId =
+  | 'lantern'
+  | 'rifle'
+  | 'binoculars'
+  | 'wooden_crate'
+  | 'pine_tree'
+  | 'cabin'
+  | 'table';
+
+export type Vec3Tuple = [number, number, number];
+
+export type GizmoMode = 'select' | 'translate' | 'rotate' | 'scale';
+
+export interface CustomBoneOffsets {
+  headPitch?: number;
+  headYaw?: number;
+  headRoll?: number;
+  waistPitch?: number;
+  waistYaw?: number;
+  leftShoulderPitch?: number;
+  leftShoulderRoll?: number;
+  leftElbowBend?: number;
+  rightShoulderPitch?: number;
+  rightShoulderRoll?: number;
+  rightElbowBend?: number;
+  leftHipPitch?: number;
+  leftKneeBend?: number;
+  rightHipPitch?: number;
+  rightKneeBend?: number;
+  // Legacy compatibility fields for existing project files
+  leftArmPitch?: number;
+  rightArmPitch?: number;
+  torsoYaw?: number;
+}
+
+export interface CustomPosePreset {
+  id: string;
+  name: string;
+  bones: CustomBoneOffsets;
+  expression?: ExpressionId;
+  lookX?: number;
+  lookY?: number;
+  mouthOpen?: number;
+}
+
+export interface SceneObject {
+  id: string;
+  name: string;
+  kind: 'character' | 'prop' | 'glb';
+  assetId: string;
+  position: Vec3Tuple;
+  rotation: Vec3Tuple;
+  scale: Vec3Tuple;
+  visible: boolean;
+  locked: boolean;
+  expression?: ExpressionId;
+  pose?: PoseMotionId;
+  hairWind?: number;
+  lookX?: number;
+  lookY?: number;
+  mouthOpen?: number;
+  autoBlink?: boolean;
+  customBoneOffsets?: CustomBoneOffsets;
+  fileName?: string;
+  remoteRepoPath?: string;
+}
+
+export interface BlenderLibraryCategory {
+  id: string;
+  label: string;
+  count: number;
+}
+
+export interface BlenderLibraryAsset {
+  id: string;
+  name: string;
+  category: string;
+  categoryLabel: string;
+  pack: string;
+  tags: string[];
+  repoPath: string;
+  rawUrl?: string;
+  sizeBytes?: number;
+  sizeKb: number;
+}
+
+export interface BlenderLibraryManifest {
+  schemaVersion: number;
+  totalAssets: number;
+  generatedAt?: string;
+  categories: BlenderLibraryCategory[];
+  assets: BlenderLibraryAsset[];
+}
+
 export interface StageState {
   characterId: string;
   dioramaId: EnvironmentDioramaId;
@@ -201,6 +319,107 @@ export interface StageState {
   cameraPreset: 'hero' | 'closeup' | 'low_angle' | 'orbit_wide';
   explodedView: number;
   playing: boolean;
+  sceneObjects: SceneObject[];
+  selectedObjectId: string | null;
+  gizmoMode: GizmoMode;
+  snapEnabled: boolean;
+}
+
+export interface SceneHistoryState {
+  past: StageState[];
+  present: StageState;
+  future: StageState[];
+}
+
+export type TimelineFps = 24 | 30 | 60;
+
+export type TimelineEasing = 'linear' | 'easeInOut' | 'easeOutExpo' | 'step';
+
+export type CameraEffectId =
+  | 'none'
+  | 'handheld_shake'
+  | 'whip_zoom'
+  | 'hitchcock_dolly_zoom';
+
+export interface ShotClip {
+  id: string;
+  label: string;
+  startSec: number;
+  endSec: number;
+  startPos: Vec3Tuple;
+  startTarget: Vec3Tuple;
+  startFov: number;
+  endPos: Vec3Tuple;
+  endTarget: Vec3Tuple;
+  endFov: number;
+  easing: TimelineEasing;
+  cameraEffect: CameraEffectId;
+}
+
+export interface CharacterActingKeyframe {
+  id: string;
+  objectId: string;
+  timeSec: number;
+  position: Vec3Tuple;
+  rotationY: number;
+  pose: PoseMotionId;
+  expression: ExpressionId;
+  expressionSnap: boolean;
+  lookX: number;
+  lookY: number;
+  blink: number;
+  customBoneOffsets: CustomBoneOffsets;
+}
+
+export interface LightingTimelineKeyframe {
+  id: string;
+  timeSec: number;
+  lightingPreset: LightingPresetId;
+  kelvin: number;
+  exposure: number;
+  fogDensity: number;
+  transitionMs: number;
+}
+
+export interface VfxTimelineClip {
+  id: string;
+  label: string;
+  startSec: number;
+  endSec: number;
+  vfxType: VfxTypeId;
+  intensity: number;
+  origin: Vec3Tuple;
+}
+
+export interface CaptionCue {
+  id: string;
+  startSec: number;
+  endSec: number;
+  speaker: string;
+  text: string;
+  accentColor: string;
+  chapterBadge?: string;
+}
+
+export interface TimelineProject {
+  fps: TimelineFps;
+  durationSec: number;
+  currentTimeSec: number;
+  timelineMode: boolean;
+  shots: ShotClip[];
+  characterKeyframes: CharacterActingKeyframe[];
+  lightingKeyframes: LightingTimelineKeyframe[];
+  vfxClips: VfxTimelineClip[];
+  captionCues: CaptionCue[];
+}
+
+export interface BloxForgeProjectFile {
+  schemaVersion: 1;
+  app: 'BloxForge Studio';
+  exportedAt: string;
+  selectedChannelId: string;
+  stageState: StageState;
+  timeline?: TimelineProject;
 }
 
 export interface SemanticSearchResult {

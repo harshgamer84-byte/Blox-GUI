@@ -6,8 +6,34 @@ import express from 'express';
 import multer from 'multer';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
 import { cosineSimilarity } from './src/utils/studioLogic.ts';
+
+const BLENDER_REPO_PATH_REGEX = /^[a-zA-Z0-9._/-]+$/;
+
+function validateBlenderRepoPath(
+  rawPath: unknown
+): { ok: true; path: string } | { ok: false; error: string } {
+  if (typeof rawPath !== 'string') {
+    return { ok: false, error: 'Model path must be a non-empty string.' };
+  }
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.length > 260) {
+    return { ok: false, error: 'Model path is empty or exceeds maximum length.' };
+  }
+  if (trimmed.startsWith('/')) {
+    return { ok: false, error: 'Model path must not start with "/".' };
+  }
+  if (trimmed.includes('..') || trimmed.includes('//') || trimmed.includes('\\')) {
+    return { ok: false, error: 'Model path contains forbidden path traversal segments.' };
+  }
+  if (!trimmed.endsWith('.glb')) {
+    return { ok: false, error: 'Model path must end with ".glb".' };
+  }
+  if (!BLENDER_REPO_PATH_REGEX.test(trimmed)) {
+    return { ok: false, error: 'Model path contains invalid characters.' };
+  }
+  return { ok: true, path: trimmed };
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -776,6 +802,158 @@ Extract EXACT numeric parameter values wherever visible or inferable from cinema
     }
   });
 
+  // 9b. Live Blender 3D Asset Repository Proxy (harshgamer84-byte/roblox-story-animation-kit@main)
+  const BLENDER_REPO_BASE =
+    'https://raw.githubusercontent.com/harshgamer84-byte/roblox-story-animation-kit/main/';
+  const BLENDER_MANIFEST_URL = `${BLENDER_REPO_BASE}blender_asset_manifest.json`;
+  const MANIFEST_TTL_MS = 5 * 60 * 1000;
+  const MAX_MODEL_CACHE_ITEMS = 40;
+  const MAX_MODEL_BYTES = 35 * 1024 * 1024;
+
+  let cachedManifest: {
+    expiresAt: number;
+    payload: {
+      schemaVersion: number;
+      totalAssets: number;
+      generatedAt?: string;
+      categories: unknown[];
+      assets: unknown[];
+    };
+  } | null = null;
+
+  const modelBufferCache = new Map<string, Buffer>();
+
+  app.get('/api/blender-library/manifest', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const now = Date.now();
+      if (!forceRefresh && cachedManifest && now < cachedManifest.expiresAt) {
+        res.setHeader('Cache-Control', 'public, max-age=60');
+        res.json(cachedManifest.payload);
+        return;
+      }
+
+      const upstream = await fetch(BLENDER_MANIFEST_URL, {
+        headers: { Accept: 'application/json', 'User-Agent': 'BloxForge-Studio' },
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (!upstream.ok) {
+        res.status(502).json({
+          error: `GitHub manifest fetch failed (HTTP ${upstream.status}).`,
+        });
+        return;
+      }
+
+      const raw = (await upstream.json()) as Record<string, unknown>;
+      const categories = Array.isArray(raw.categories) ? raw.categories : [];
+      const assets = Array.isArray(raw.assets) ? raw.assets : [];
+      const payload = {
+        schemaVersion: Number(raw.schemaVersion ?? 1),
+        totalAssets: Number(raw.totalAssets ?? assets.length),
+        ...(typeof raw.generatedAt === 'string' ? { generatedAt: raw.generatedAt } : {}),
+        categories,
+        assets,
+      };
+
+      cachedManifest = {
+        expiresAt: now + MANIFEST_TTL_MS,
+        payload,
+      };
+
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json(payload);
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `Unable to reach Blender asset manifest: ${err.message}`
+            : 'Unable to reach Blender asset manifest.',
+      });
+    }
+  });
+
+  app.get('/api/blender-library/model', async (req, res) => {
+    try {
+      const validation = validateBlenderRepoPath(req.query.path);
+      if (!validation.ok) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+      const repoPath = validation.path;
+
+      // Serve immediately from in-memory 40-item LRU cache if present
+      const cached = modelBufferCache.get(repoPath);
+      if (cached) {
+        modelBufferCache.delete(repoPath);
+        modelBufferCache.set(repoPath, cached);
+        res.setHeader('Content-Type', 'model/gltf-binary');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.send(cached);
+        return;
+      }
+
+      // Construct and strictly verify upstream URL stays inside raw.githubusercontent.com repo/main/
+      const targetUrl = new URL(repoPath, BLENDER_REPO_BASE);
+      if (
+        targetUrl.origin !== 'https://raw.githubusercontent.com' ||
+        !targetUrl.pathname.startsWith('/harshgamer84-byte/roblox-story-animation-kit/main/')
+      ) {
+        res.status(400).json({ error: 'Resolved model URL is outside the allowed repository.' });
+        return;
+      }
+
+      const upstream = await fetch(targetUrl.toString(), {
+        headers: { 'User-Agent': 'BloxForge-Studio' },
+        signal: AbortSignal.timeout(25_000),
+      });
+
+      if (!upstream.ok) {
+        res.status(upstream.status === 404 ? 404 : 502).json({
+          error:
+            upstream.status === 404
+              ? `Blender .glb asset not found at "${repoPath}".`
+              : `GitHub asset fetch failed (HTTP ${upstream.status}).`,
+        });
+        return;
+      }
+
+      const contentLength = Number(upstream.headers.get('content-length') ?? 0);
+      if (contentLength > MAX_MODEL_BYTES) {
+        res.status(413).json({ error: 'Requested .glb asset exceeds 35 MB size limit.' });
+        return;
+      }
+
+      const arrayBuffer = await upstream.arrayBuffer();
+      if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > MAX_MODEL_BYTES) {
+        res.status(502).json({ error: 'Downloaded .glb asset payload was empty or oversized.' });
+        return;
+      }
+
+      const buffer = Buffer.from(arrayBuffer);
+
+      // Evict oldest entry when cache reaches 40 models
+      if (modelBufferCache.size >= MAX_MODEL_CACHE_ITEMS) {
+        const oldestKey = modelBufferCache.keys().next().value;
+        if (oldestKey) modelBufferCache.delete(oldestKey);
+      }
+      modelBufferCache.set(repoPath, buffer);
+
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `Failed to fetch Blender .glb model: ${err.message}`
+            : 'Failed to fetch Blender .glb model.',
+      });
+    }
+  });
+
   // Health route
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, hasGeminiKey: Boolean(process.env.GEMINI_API_KEY) });
@@ -896,6 +1074,7 @@ Extract EXACT numeric parameter values wherever visible or inferable from cinema
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

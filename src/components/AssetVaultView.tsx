@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Box,
+  CloudDownload,
   Download,
   FileText,
   Flame,
@@ -9,13 +10,18 @@ import {
   Play,
   Plus,
   Search,
+  Sliders,
   Sparkles,
   UserPlus,
   Volume2,
 } from 'lucide-react';
 import type {
+  BlenderLibraryAsset,
   ChannelFolderProfile,
   CinematicPropAsset,
+  FaceMaskStyle,
+  FacialHairStyle,
+  HeadgearStyle,
   RobloxCharacterAsset,
   SemanticSearchResult,
   StageState,
@@ -24,6 +30,34 @@ import type {
   VoiceEffectSpec,
 } from '../types/studio';
 import { buildScriptCombineBrief } from '../utils/studioLogic';
+import { BlenderLibraryBrowser } from './BlenderLibraryBrowser';
+
+const HEADGEAR_OPTIONS: Array<{ id: HeadgearStyle; label: string }> = [
+  { id: 'parted_hair', label: 'Parted Hair' },
+  { id: 'snow_hood', label: 'Snow Hood' },
+  { id: 'ushanka', label: 'Ushanka' },
+  { id: 'officer_cap', label: 'Officer Cap' },
+  { id: 'steel_helmet', label: 'Steel Helmet' },
+  { id: 'spiky_flow', label: 'Spiky Flow' },
+  { id: 'long_sweep', label: 'Long Sweep' },
+  { id: 'hood_cowl', label: 'Hood Cowl' },
+  { id: 'cyber_visor', label: 'Cyber Visor' },
+];
+
+const FACIAL_HAIR_OPTIONS: Array<{ id: FacialHairStyle; label: string }> = [
+  { id: 'none', label: 'Clean' },
+  { id: 'mustache', label: 'Mustache' },
+  { id: 'stubble', label: 'Stubble' },
+];
+
+const MASK_OPTIONS: Array<{ id: FaceMaskStyle; label: string }> = [
+  { id: 'none', label: 'No Mask' },
+  { id: 'snow_mask', label: 'Snow Mask' },
+  { id: 'visor', label: 'Eye Visor' },
+];
+
+const SKIN_SWATCHES = ['#F7D5B8', '#F2C6A0', '#E5B89B', '#D49E7A', '#B57B54', '#7C4D32'];
+const IRIS_SWATCHES = ['#2563EB', '#10B981', '#D97706', '#6366F1', '#DC2626', '#78350F'];
 
 interface AssetVaultViewProps {
   characters: RobloxCharacterAsset[];
@@ -33,13 +67,16 @@ interface AssetVaultViewProps {
   scripts: StoryScriptAsset[];
   channels: ChannelFolderProfile[];
   onAddCharacter: (char: RobloxCharacterAsset) => void;
+  onUpdateCharacter: (char: RobloxCharacterAsset) => void;
   onUpdateScript: (script: StoryScriptAsset) => void;
   onAddScript: (script: StoryScriptAsset) => void;
   onPreviewInStage: (patch: Partial<StageState>) => void;
+  onSpawnBlenderAsset: (asset: BlenderLibraryAsset) => void;
+  onNotify?: (msg: string) => void;
   onSendScriptsToCombiner: (brief: string) => void;
 }
 
-type VaultCategory = 'characters' | 'props' | 'vfx' | 'voices' | 'scripts';
+type VaultCategory = 'characters' | 'blender_glb' | 'props' | 'vfx' | 'voices' | 'scripts';
 
 /**
  * Procedural Web Audio synthesizer that auditions a voice effect's pitch, high-pass,
@@ -99,9 +136,12 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
   scripts,
   channels,
   onAddCharacter,
+  onUpdateCharacter,
   onUpdateScript,
   onAddScript,
   onPreviewInStage,
+  onSpawnBlenderAsset,
+  onNotify,
   onSendScriptsToCombiner,
 }) => {
   const [category, setCategory] = useState<VaultCategory>('characters');
@@ -110,12 +150,18 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
   const [semanticError, setSemanticError] = useState<string | null>(null);
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[] | null>(null);
 
-  // Add Character Form
+  // Add Character Form & Inline Quick Customizer
   const [showAddChar, setShowAddChar] = useState(false);
+  const [customizingCharId, setCustomizingCharId] = useState<string | null>(null);
   const [newCharName, setNewCharName] = useState('');
   const [newCharRole, setNewCharRole] = useState('Viral Story Character');
+  const [newCharSkin, setNewCharSkin] = useState('#F2C6A0');
+  const [newCharIris, setNewCharIris] = useState('#2563EB');
   const [newCharTorso, setNewCharTorso] = useState('#1E3A5F');
   const [newCharAccent, setNewCharAccent] = useState('#F59E0B');
+  const [newCharHeadgear, setNewCharHeadgear] = useState<HeadgearStyle>('parted_hair');
+  const [newCharFacialHair, setNewCharFacialHair] = useState<FacialHairStyle>('none');
+  const [newCharMask, setNewCharMask] = useState<FaceMaskStyle>('none');
   const [newCharError, setNewCharError] = useState<string | null>(null);
 
   // Script selection for multi-script combining + inline editor
@@ -207,16 +253,21 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
       role: newCharRole.trim() || 'Extracted Video Character',
       channelSource: channels[0]?.folderName ?? 'Custom Library',
       rigType: 'R15-Cinematic',
-      skinHex: '#F1C59E',
+      skinHex: newCharSkin,
       torsoHex: newCharTorso,
       accentHex: newCharAccent,
       legsHex: '#181C24',
       hairHex: '#1E1B1A',
-      hairStyle: 'spiky_flow',
+      irisHex: newCharIris,
+      browHex: '#1E1918',
+      blushIntensity: 0.45,
+      facialHair: newCharFacialHair,
+      maskStyle: newCharMask,
+      hairStyle: newCharHeadgear,
       accessory: 'lantern',
       roughnessTorso: 0.68,
       metalnessAccent: 0.85,
-      defaultExpression: 'neutral',
+      defaultExpression: 'warm_smile',
       defaultPose: 'dramatic_turn',
       notes: 'Saved to centralized 3D character asset vault for cross-project reuse.',
     };
@@ -366,6 +417,7 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
         <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#13161D] border border-slate-800 overflow-x-auto">
           {[
             { id: 'characters' as const, label: `3D Characters (${characters.length})`, icon: Box },
+            { id: 'blender_glb' as const, label: 'Blender 3D Vault', icon: CloudDownload },
             { id: 'props' as const, label: `Cinematic Sets (${propsList.length})`, icon: Layers },
             { id: 'vfx' as const, label: `VFX Recipes (${vfxRecipes.length})`, icon: Flame },
             { id: 'voices' as const, label: `Voice Effects (${voiceEffects.length})`, icon: Mic },
@@ -431,40 +483,94 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
         )}
       </div>
 
+      {/* Category 0: Live Blender 3D Vault (130+ GitHub .glb models) */}
+      {category === 'blender_glb' && (
+        <BlenderLibraryBrowser
+          variant="embedded"
+          onSpawnAsset={onSpawnBlenderAsset}
+          onNotify={onNotify}
+          spawnButtonLabel="Spawn in 3D Stage"
+        />
+      )}
+
       {/* Category 1: 3D Characters */}
       {category === 'characters' && (
         <div className="space-y-4">
           {showAddChar && (
             <form
               onSubmit={handleCreateCharacter}
-              className="p-4 rounded-lg bg-[#13161D] border border-slate-700 grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
+              className="p-4 rounded-lg bg-[#13161D] border border-slate-700 space-y-3"
             >
-              <div className="md:col-span-2">
-                <label htmlFor="new-char-name" className="block text-xs text-slate-400 mb-1">
-                  Character Name
-                </label>
-                <input
-                  id="new-char-name"
-                  type="text"
-                  value={newCharName}
-                  onChange={(e) => setNewCharName(e.target.value)}
-                  placeholder="e.g. Shade (Rooftop Scout)"
-                  className="w-full px-3 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <div className="md:col-span-2">
+                  <label htmlFor="new-char-name" className="block text-xs text-slate-400 mb-1">
+                    Character Name
+                  </label>
+                  <input
+                    id="new-char-name"
+                    type="text"
+                    value={newCharName}
+                    onChange={(e) => setNewCharName(e.target.value)}
+                    placeholder="e.g. Shade (Arctic Scout)"
+                    className="w-full px-3 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-char-role" className="block text-xs text-slate-400 mb-1">
+                    Story Role
+                  </label>
+                  <input
+                    id="new-char-role"
+                    type="text"
+                    value={newCharRole}
+                    onChange={(e) => setNewCharRole(e.target.value)}
+                    className="w-full px-3 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-char-headgear" className="block text-xs text-slate-400 mb-1">
+                    Headgear / Hair
+                  </label>
+                  <select
+                    id="new-char-headgear"
+                    value={newCharHeadgear}
+                    onChange={(e) => setNewCharHeadgear(e.target.value as HeadgearStyle)}
+                    className="w-full px-2.5 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
+                  >
+                    {HEADGEAR_OPTIONS.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div>
-                <label htmlFor="new-char-role" className="block text-xs text-slate-400 mb-1">
-                  Story Role
-                </label>
-                <input
-                  id="new-char-role"
-                  type="text"
-                  value={newCharRole}
-                  onChange={(e) => setNewCharRole(e.target.value)}
-                  className="w-full px-3 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
-                />
-              </div>
-              <div className="flex items-center gap-3">
+
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+                <div>
+                  <label htmlFor="new-char-skin" className="block text-xs text-slate-400 mb-1">
+                    Skin Tone
+                  </label>
+                  <input
+                    id="new-char-skin"
+                    type="color"
+                    value={newCharSkin}
+                    onChange={(e) => setNewCharSkin(e.target.value)}
+                    className="h-9 w-full rounded bg-transparent cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-char-iris" className="block text-xs text-slate-400 mb-1">
+                    Eye Color
+                  </label>
+                  <input
+                    id="new-char-iris"
+                    type="color"
+                    value={newCharIris}
+                    onChange={(e) => setNewCharIris(e.target.value)}
+                    className="h-9 w-full rounded bg-transparent cursor-pointer"
+                  />
+                </div>
                 <div>
                   <label htmlFor="new-char-torso" className="block text-xs text-slate-400 mb-1">
                     Jacket
@@ -474,7 +580,7 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
                     type="color"
                     value={newCharTorso}
                     onChange={(e) => setNewCharTorso(e.target.value)}
-                    className="h-9 w-12 rounded bg-transparent cursor-pointer"
+                    className="h-9 w-full rounded bg-transparent cursor-pointer"
                   />
                 </div>
                 <div>
@@ -486,19 +592,60 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
                     type="color"
                     value={newCharAccent}
                     onChange={(e) => setNewCharAccent(e.target.value)}
-                    className="h-9 w-12 rounded bg-transparent cursor-pointer"
+                    className="h-9 w-full rounded bg-transparent cursor-pointer"
                   />
                 </div>
+                <div>
+                  <label htmlFor="new-char-fhair" className="block text-xs text-slate-400 mb-1">
+                    Facial Hair
+                  </label>
+                  <select
+                    id="new-char-fhair"
+                    value={newCharFacialHair}
+                    onChange={(e) => setNewCharFacialHair(e.target.value as FacialHairStyle)}
+                    className="w-full px-2 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
+                  >
+                    {FACIAL_HAIR_OPTIONS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="new-char-mask" className="block text-xs text-slate-400 mb-1">
+                    Face Mask
+                  </label>
+                  <select
+                    id="new-char-mask"
+                    value={newCharMask}
+                    onChange={(e) => setNewCharMask(e.target.value as FaceMaskStyle)}
+                    className="w-full px-2 py-2 rounded bg-[#0B0D11] border border-slate-700 text-xs text-slate-100"
+                  >
+                    {MASK_OPTIONS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <button
-                type="submit"
-                className="py-2 px-4 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer"
-              >
-                Add to 3D Vault
-              </button>
-              {newCharError && (
-                <div className="md:col-span-5 text-xs text-rose-300">{newCharError}</div>
-              )}
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                {newCharError ? (
+                  <div className="text-xs text-rose-300">{newCharError}</div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">
+                    All characters spawn with articulated R15 elbows, knees, waist, and glossy expressive eyes.
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="py-2 px-4 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Add to 3D Vault
+                </button>
+              </div>
             </form>
           )}
 
@@ -509,57 +656,203 @@ export const AssetVaultView: React.FC<AssetVaultViewProps> = ({
                   !lowerQ ||
                   c.name.toLowerCase().includes(lowerQ) ||
                   c.role.toLowerCase().includes(lowerQ) ||
+                  c.hairStyle.toLowerCase().includes(lowerQ) ||
                   c.notes.toLowerCase().includes(lowerQ)
               )
-              .map((char) => (
-                <article
-                  key={char.id}
-                  className="p-5 rounded-lg bg-[#13161D] border border-slate-800 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-slate-400">
-                        {char.rigType} · {char.channelSource}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <span
-                          className="w-3.5 h-3.5 rounded-sm border border-slate-700"
-                          style={{ backgroundColor: char.torsoHex }}
-                          title="Torso color"
-                        />
-                        <span
-                          className="w-3.5 h-3.5 rounded-sm border border-slate-700"
-                          style={{ backgroundColor: char.accentHex }}
-                          title="Accent metalness trim"
-                        />
+              .map((char) => {
+                const isCustomizing = customizingCharId === char.id;
+                const headgearLabel =
+                  HEADGEAR_OPTIONS.find((h) => h.id === char.hairStyle)?.label ?? char.hairStyle;
+
+                return (
+                  <article
+                    key={char.id}
+                    data-testid={`vault-char-card-${char.id}`}
+                    className="p-5 rounded-lg bg-[#13161D] border border-slate-800 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-slate-400">
+                          {char.rigType} · {headgearLabel}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-slate-600"
+                            style={{ backgroundColor: char.irisHex ?? '#2563EB' }}
+                            title="Eye iris color"
+                          />
+                          <span
+                            className="w-3.5 h-3.5 rounded-sm border border-slate-700"
+                            style={{ backgroundColor: char.skinHex }}
+                            title="Skin tone"
+                          />
+                          <span
+                            className="w-3.5 h-3.5 rounded-sm border border-slate-700"
+                            style={{ backgroundColor: char.torsoHex }}
+                            title="Torso color"
+                          />
+                          <span
+                            className="w-3.5 h-3.5 rounded-sm border border-slate-700"
+                            style={{ backgroundColor: char.accentHex }}
+                            title="Accent metalness trim"
+                          />
+                        </div>
                       </div>
+                      <h2 className="text-base font-semibold text-slate-100">{char.name}</h2>
+                      <div className="text-xs text-slate-400">{char.role}</div>
+                      <p className="text-xs text-slate-400 leading-relaxed">{char.notes}</p>
+                      <div className="text-[11px] font-mono tabular-nums text-slate-400 pt-1">
+                        Headgear: {headgearLabel} · Face: {char.facialHair ?? 'none'} · Prop:{' '}
+                        {char.accessory.replace('_', ' ')}
+                      </div>
+
+                      {/* Quick Inline Silhouette & Face Customizer */}
+                      {isCustomizing && (
+                        <div
+                          data-testid={`char-customizer-${char.id}`}
+                          className="mt-3 p-3 rounded-md bg-[#0B0D11] border border-slate-700/80 space-y-2.5"
+                        >
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                              <span>Headgear</span>
+                              <select
+                                aria-label={`Headgear for ${char.name}`}
+                                value={char.hairStyle}
+                                onChange={(e) =>
+                                  onUpdateCharacter({
+                                    ...char,
+                                    hairStyle: e.target.value as HeadgearStyle,
+                                  })
+                                }
+                                className="rounded bg-[#141821] border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                              >
+                                {HEADGEAR_OPTIONS.map((h) => (
+                                  <option key={h.id} value={h.id}>
+                                    {h.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                              <span>Facial Hair</span>
+                              <select
+                                aria-label={`Facial Hair for ${char.name}`}
+                                value={char.facialHair ?? 'none'}
+                                onChange={(e) =>
+                                  onUpdateCharacter({
+                                    ...char,
+                                    facialHair: e.target.value as FacialHairStyle,
+                                  })
+                                }
+                                className="rounded bg-[#141821] border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                              >
+                                {FACIAL_HAIR_OPTIONS.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 items-center">
+                            <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                              <span>Face Mask</span>
+                              <select
+                                aria-label={`Face Mask for ${char.name}`}
+                                value={char.maskStyle ?? 'none'}
+                                onChange={(e) =>
+                                  onUpdateCharacter({
+                                    ...char,
+                                    maskStyle: e.target.value as FaceMaskStyle,
+                                  })
+                                }
+                                className="rounded bg-[#141821] border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                              >
+                                {MASK_OPTIONS.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <div className="flex flex-col gap-1 text-[11px] text-slate-400">
+                              <span>Eye Color</span>
+                              <div className="flex items-center gap-1">
+                                {IRIS_SWATCHES.map((hex) => (
+                                  <button
+                                    key={hex}
+                                    type="button"
+                                    onClick={() => onUpdateCharacter({ ...char, irisHex: hex })}
+                                    aria-label={`Set eye color ${hex}`}
+                                    className={`w-4 h-4 rounded-full border cursor-pointer ${
+                                      (char.irisHex ?? '#2563EB') === hex
+                                        ? 'border-white scale-110'
+                                        : 'border-slate-700'
+                                    }`}
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <span className="text-[11px] text-slate-400">Skin Tone</span>
+                            <div className="flex items-center gap-1.5">
+                              {SKIN_SWATCHES.map((hex) => (
+                                <button
+                                  key={hex}
+                                  type="button"
+                                  onClick={() => onUpdateCharacter({ ...char, skinHex: hex })}
+                                  aria-label={`Set skin tone ${hex}`}
+                                  className={`w-4 h-4 rounded-sm border cursor-pointer ${
+                                    char.skinHex === hex
+                                      ? 'border-amber-400 scale-110'
+                                      : 'border-slate-700'
+                                  }`}
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <h2 className="text-base font-semibold text-slate-100">{char.name}</h2>
-                    <div className="text-xs text-slate-400">{char.role}</div>
-                    <p className="text-xs text-slate-400 leading-relaxed">{char.notes}</p>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-400 pt-1">
-                      Roughness {char.roughnessTorso} · Metalness {char.metalnessAccent} · Prop:{' '}
-                      {char.accessory.replace('_', ' ')}
+
+                    <div className="flex items-center gap-2 pt-3 border-t border-slate-800/80">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomizingCharId((prev) => (prev === char.id ? null : char.id))
+                        }
+                        className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded border text-xs font-medium transition-colors cursor-pointer ${
+                          isCustomizing
+                            ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white'
+                        }`}
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        Customize
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPreviewInStage({
+                            characterId: char.id,
+                            expression: char.defaultExpression,
+                            pose: char.defaultPose,
+                          })
+                        }
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-xs font-medium text-slate-100 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        Inspect in 3D Stage
+                      </button>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 pt-3 border-t border-slate-800/80">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onPreviewInStage({
-                          characterId: char.id,
-                          expression: char.defaultExpression,
-                          pose: char.defaultPose,
-                        })
-                      }
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-xs font-medium text-slate-100 transition-colors cursor-pointer"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      Inspect in 3D Stage
-                    </button>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
           </div>
         </div>
       )}
